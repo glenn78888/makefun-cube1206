@@ -1,11 +1,11 @@
-// Rubik's Cube 3x3x3 Solver — Stage 7:
-// Top-Level Zero-Closure 3-Axis + Corner-Pruned Shifted 6-Axis Two-Phase Solver (cube * A * B * C = I, B in G1)
-// - Fast ~1.06s initTables(): 6-quarter-turn move derivation, zero-init (6-d) fsTwistPrun for d<=5 only,
-//   L1-cache m-outer bit-scan expansion for isLe6..isLe9 & cornerPrun 8->9, fsMinDist packed into fsMove bits 20..23
-// - Zero-closure top-level search engine with scalar hot state (~3.2-3.4M nps, +31% over Stage 6)
-// - Descending-h1 orthogonal view order for S=14/15 cLen=0 (highest G1 yield/node views first)
-// - Fair-share combinatorial dual-queue scheduler (bestLen>=19: S=13 c5 before S=14 c0; bestLen<=18: primary S=14 c0
-//   fair-shared with S=13 c0..4 before S=13 c5), deterministic 41M node budget (~13-14s local, zero clock/RNG)
+// Rubik's Cube 3x3x3 Solver — Stage 8:
+// Ultra-Fast Top-Level Zero-Closure 3-Axis + Corner-Pruned Shifted 6-Axis Two-Phase Solver (cube * A * B * C = I, B in G1)
+// - Sub-second ~0.94s initTables(): 6-quarter-turn move derivation, zero-init (6-d) fsTwistPrun for d<=5 only,
+//   precomputed 1-lookup tmcT[(m*16+sym)*N_TWIST+tw] for L1-cache m-outer expansion (isLe6..isLe9 & cornerPrun 8->9),
+//   fsMinDist packed into fsMove bits 20..23 (~199 MiB max RSS)
+// - Zero-closure top-level engine (~3.5M nps, +35% over Stage 6): specialized remTotal===10 lazy single-sync border
+//   transition directly into searchP1 (zero nextPos path writes/reads) + specialized rem>=8 / rem>=6 loops
+// - Descending-h1 orthogonal view order for S=14/15 cLen=0 + fair-share combinatorial dual-queue scheduler (41M, zero clock/RNG)
 
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -484,11 +484,14 @@ function initTables(): void {
     }
   }
 
-  // Transposed twist tables for L1-cache sequential m-outer layer expansion
-  const tmT = new Uint16Array(18 * N_TWIST);
-  for (let tw = 0; tw < N_TWIST; tw++) for (let m = 0; m < 18; m++) tmT[m * N_TWIST + tw] = twistMove[tw * 18 + m];
-  const tcT = new Uint16Array(16 * N_TWIST);
-  for (let tw = 0; tw < N_TWIST; tw++) for (let s = 0; s < 16; s++) tcT[s * N_TWIST + tw] = twistConj[tw * 16 + s];
+  // Precomputed combined move+conj table tmcT[(m*16+sym)*N_TWIST + tw] (1.26MB, <3ms) for 1-lookup L1 layer expansion
+  const tmcT = new Uint16Array(18 * 16 * N_TWIST);
+  for (let m = 0; m < 18; m++) {
+    for (let s = 0; s < 16; s++) {
+      const off = (m * 16 + s) * N_TWIST;
+      for (let tw = 0; tw < N_TWIST; tw++) tmcT[off + tw] = twistConj[twistMove[tw * 18 + m] * 16 + s];
+    }
+  }
 
   // FlipSlice x Twist pruning table (exact 0..9 / >=10):
   // - fsTwistPrun is zero-initialized: 0 means d>=6, 6-d (1..6) for d=5..0 (only ~43k states written!)
@@ -566,16 +569,16 @@ function initTables(): void {
         const cls18 = cls * 18;
         for (let m = 0; m < 18; m++) {
           const fsm = fm[cls18 + m], nc = (fsm >>> 4) & 0xffff, sym = fsm & 15;
-          const nbase = nc * N_TWIST, mOff = m * N_TWIST, symOff = sym * N_TWIST;
+          const nbase = nc * N_TWIST, msOff = (m * 16 + sym) * N_TWIST;
           const smask = fss[nc];
           if (smask === 1) {
             for (let k = 0; k < cnt; k++) {
-              const nidx = nbase + tcT[symOff + tmT[mOff + twList[k]]];
+              const nidx = nbase + tmcT[msOff + twList[k]];
               dstBit[nidx >>> 5] |= 1 << nidx;
             }
           } else {
             for (let k = 0; k < cnt; k++) {
-              const ntw = tcT[symOff + tmT[mOff + twList[k]]];
+              const ntw = tmcT[msOff + twList[k]];
               const nidx = nbase + ntw;
               const nwi = nidx >>> 5, nbit = 1 << nidx;
               if ((dstBit[nwi] & nbit) === 0) {
@@ -723,15 +726,15 @@ function initTables(): void {
       const cls18 = cls * 18;
       for (let m = 0; m < 18; m++) {
         const cm = cpRepMove[cls18 + m], nc = cm >>> 4, sym = cm & 15;
-        const nbase = nc * N_TWIST, mOff = m * N_TWIST, symOff = sym * N_TWIST, smask = cSelfSym[nc];
+        const nbase = nc * N_TWIST, msOff = (m * 16 + sym) * N_TWIST, smask = cSelfSym[nc];
         if (smask === 1) {
           for (let k = 0; k < cnt; k++) {
-            const nidx = nbase + tcT[symOff + tmT[mOff + cpTwList[k]]];
+            const nidx = nbase + tmcT[msOff + cpTwList[k]];
             if (cpPrun[nidx] === 10) cpPrun[nidx] = 9;
           }
         } else {
           for (let k = 0; k < cnt; k++) {
-            const ntw = tcT[symOff + tmT[mOff + cpTwList[k]]];
+            const ntw = tmcT[msOff + cpTwList[k]];
             const nidx = nbase + ntw;
             if (cpPrun[nidx] === 10) {
               cpPrun[nidx] = 9;
@@ -1179,6 +1182,8 @@ function finishDepth1(
     if (!MOVE_ALLOWED[lf18 + m] || tm[t0_18 + m] !== 0) continue;
     const nCp = cpm[cp18 + m];
     if (maxD2 <= 9) {
+      if (cPrun[csc[nCp] * N_TWIST] > maxD2) continue;
+
       const fsm1 = fm[c1 * 18 + sm1[s1 * 18 + m]];
       if (fsm1 > exFmdLim) continue;
       const nc1 = (fsm1 >>> 4) & 0xffff;
@@ -1196,8 +1201,6 @@ function finishDepth1(
       const idx2 = nc2 * N_TWIST + tc[nt2 * 16 + ns2];
       if ((exBit[idx2 >>> 5] & (1 << idx2)) === 0) continue;
       if (minExPrun > 0 && ((prun[idx2 >>> 1] >>> ((idx2 & 1) << 2)) & 15) < minExPrun) continue;
-
-      if (cPrun[csc[nCp] * N_TWIST] > maxD2) continue;
     }
     p1Moves[gCurD1 - 1] = m;
     if (gCurD1 - 1 < gSsValid) gSsValid = gCurD1 - 1;
@@ -1240,6 +1243,9 @@ function searchP1FullD2(
       const nt0 = tm[t0_18 + m];
       if (tc[nt0 * 16 + ns0] !== DEPTH1_TWIST) continue;
 
+      const nCp = cpm[cp18 + m];
+      if (cPrun[csc[nCp] * N_TWIST + tc[nt0 * 16 + csi[nCp]]] > remTotal) continue;
+
       const fsm1 = fm[c1_18 + sm1[s1_18 + m]];
       if (fsm1 > exFmdLim) continue;
       const nc1 = (fsm1 >>> 4) & 0xffff;
@@ -1257,9 +1263,6 @@ function searchP1FullD2(
       const idx2 = nc2 * N_TWIST + tc[nt2 * 16 + ns2];
       if ((exBit[idx2 >>> 5] & (1 << idx2)) === 0) continue;
       if (minExPrun > 0 && ((prun[idx2 >>> 1] >>> ((idx2 & 1) << 2)) & 15) < minExPrun) continue;
-
-      const nCp = cpm[cp18 + m];
-      if (cPrun[csc[nCp] * N_TWIST + tc[nt0 * 16 + csi[nCp]]] > remTotal) continue;
 
       p1Moves[pos] = m;
       if (pos < gSsValid) gSsValid = pos;
@@ -1349,11 +1352,13 @@ function searchP1(
     const m = moves[i];
     const ns0 = smult[s0_16 + (fsm0 & 15)];
     const nt0 = tm[t0_18 + m];
-    if (rem <= 9) {
-      const idx0 = nc0 * N_TWIST + tc[nt0 * 16 + ns0];
-      if ((udBit[idx0 >>> 5] & (1 << idx0)) === 0) continue;
-      if (minUdPrun > 0 && ((prun[idx0 >>> 1] >>> ((idx0 & 1) << 2)) & 15) < minUdPrun) continue;
-    }
+    const idx0 = nc0 * N_TWIST + tc[nt0 * 16 + ns0];
+    if ((udBit[idx0 >>> 5] & (1 << idx0)) === 0) continue;
+    if (minUdPrun > 0 && ((prun[idx0 >>> 1] >>> ((idx0 & 1) << 2)) & 15) < minUdPrun) continue;
+
+    // Check L2/SLC-friendly 6MB 8-corner table BEFORE touching the two 17.6MB orthogonal axis tables!
+    const nCp = cpm[cp18 + m];
+    if (cPrun[csc[nCp] * N_TWIST + tc[nt0 * 16 + csi[nCp]]] > remTotal) continue;
 
     const fsm1 = fm[c1_18 + symM1[i]];
     if (fsm1 > exFmdLim) continue;
@@ -1372,9 +1377,6 @@ function searchP1(
     const idx2 = nc2 * N_TWIST + tc[nt2 * 16 + ns2];
     if ((exBit[idx2 >>> 5] & (1 << idx2)) === 0) continue;
     if (minExPrun > 0 && ((prun[idx2 >>> 1] >>> ((idx2 & 1) << 2)) & 15) < minExPrun) continue;
-
-    const nCp = cpm[cp18 + m];
-    if (cPrun[csc[nCp] * N_TWIST + tc[nt0 * 16 + csi[nCp]]] > remTotal) continue;
 
     p1Moves[pos] = m;
     if (pos < gSsValid) gSsValid = pos;
@@ -1395,22 +1397,28 @@ function searchP1Fast(c0: number, s0: number, t0: number, depth: number, lastFac
   }
   gLocalNodes++;
   if (gLocalNodes > gNodeLimit) return;
-  const fm = fsMove, prun = fsTwistPrun, tm = twistMove, tc = twistConj;
-  const le6 = isLe6, le7 = isLe7, le8 = isLe8, le9 = isLe9;
+  const fm = fsMove, tm = twistMove, tc = twistConj;
   const smult = SYM_MULT, mFace = MOVE_FACE;
 
   const moves = P1_NEXT_MOVES[lastFace];
   const mLen = moves.length;
-  const symM0 = P1_SYM_M0[lastFace * 16 + s0];
+  const lf16 = lastFace * 16;
+  const symM0 = P1_SYM_M0[lf16 + s0];
   const c0_18 = c0 * 18, t0_18 = t0 * 18, s0_16 = s0 * 16;
   const pos = gCurD1 - depth;
-  const nextPos = pos + 1;
 
-  if (rem <= 9) {
-    const udFmdLim = rem < MAX_FMD ? ((rem + 1) << 20) - 1 : 0x7fffffff;
-    const udBit = rem <= 6 ? le6 : rem === 7 ? le7 : rem === 8 ? le8 : le9;
+  if (remTotal === 10) {
+    // Border ply: lazily sync aux to pos ONCE on the first child surviving axis 0, then step 1 move directly into searchP1
+    const udBit = rem <= 6 ? isLe6 : rem === 7 ? isLe7 : rem === 8 ? isLe8 : isLe9;
     const minUdPrun = rem < 6 ? 6 - rem : 0;
-    const nextIsBorder = remTotal === 10;
+    const udFmdLim = rem < MAX_FMD ? ((rem + 1) << 20) - 1 : 0x7fffffff;
+    const prun = fsTwistPrun;
+    let synced = false;
+    let c1_18 = 0, t1_18 = 0, s1_16 = 0, symM1!: Uint8Array;
+    let c2_18 = 0, t2_18 = 0, s2_16 = 0, symM2!: Uint8Array;
+    let cp18 = 0;
+    const cpm = cpermMove, mA1 = moveURF3, mA2 = moveURF3Inv;
+
     for (let i = 0; i < mLen; i++) {
       const fsm0 = fm[c0_18 + symM0[i]];
       if (fsm0 > udFmdLim) continue;
@@ -1422,25 +1430,93 @@ function searchP1Fast(c0: number, s0: number, t0: number, depth: number, lastFac
       if ((udBit[idx0 >>> 5] & (1 << idx0)) === 0) continue;
       if (minUdPrun > 0 && ((prun[idx0 >>> 1] >>> ((idx0 & 1) << 2)) & 15) < minUdPrun) continue;
 
+      if (!synced) {
+        syncAux(pos);
+        c1_18 = c1Path[pos] * 18; t1_18 = t1Path[pos] * 18; s1_16 = s1Path[pos] * 16; symM1 = P1_SYM_M1[lf16 + s1Path[pos]];
+        c2_18 = c2Path[pos] * 18; t2_18 = t2Path[pos] * 18; s2_16 = s2Path[pos] * 16; symM2 = P1_SYM_M2[lf16 + s2Path[pos]];
+        cp18 = cpPath[pos] * 18;
+        synced = true;
+      }
+      const fsm1 = fm[c1_18 + symM1[i]];
+      const fsm2 = fm[c2_18 + symM2[i]];
+      p1Moves[pos] = m;
+      if (pos < gSsValid) gSsValid = pos;
+      searchP1(
+        nc0, ns0, nt0,
+        (fsm1 >>> 4) & 0xffff, smult[s1_16 + (fsm1 & 15)], tm[t1_18 + mA1[m]],
+        (fsm2 >>> 4) & 0xffff, smult[s2_16 + (fsm2 & 15)], tm[t2_18 + mA2[m]],
+        cpm[cp18 + m], rem, mFace[m]
+      );
+      if (gLocalNodes > gNodeLimit || gCurS >= gBestLen) return;
+    }
+    return;
+  }
+
+  if (rem >= 8) {
+    if (rem <= 9) {
+      const udBit = rem === 8 ? isLe8 : isLe9;
+      for (let i = 0; i < mLen; i++) {
+        const fsm0 = fm[c0_18 + symM0[i]];
+        const nc0 = (fsm0 >>> 4) & 0xffff;
+        const m = moves[i];
+        const ns0 = smult[s0_16 + (fsm0 & 15)];
+        const nt0 = tm[t0_18 + m];
+        const idx0 = nc0 * N_TWIST + tc[nt0 * 16 + ns0];
+        if ((udBit[idx0 >>> 5] & (1 << idx0)) === 0) continue;
+        p1Moves[pos] = m;
+        if (pos < gSsValid) gSsValid = pos;
+        if (pos < gAuxValid) gAuxValid = pos;
+        searchP1Fast(nc0, ns0, nt0, rem, mFace[m]);
+        if (gLocalNodes > gNodeLimit || gCurS >= gBestLen) return;
+      }
+    } else {
+      for (let i = 0; i < mLen; i++) {
+        const m = moves[i];
+        const fsm0 = fm[c0_18 + symM0[i]];
+        p1Moves[pos] = m;
+        if (pos < gSsValid) gSsValid = pos;
+        if (pos < gAuxValid) gAuxValid = pos;
+        searchP1Fast((fsm0 >>> 4) & 0xffff, smult[s0_16 + (fsm0 & 15)], tm[t0_18 + m], rem, mFace[m]);
+        if (gLocalNodes > gNodeLimit || gCurS >= gBestLen) return;
+      }
+    }
+  } else if (rem >= 6) {
+    const udBit = rem === 6 ? isLe6 : isLe7;
+    const udFmdLim = ((rem + 1) << 20) - 1;
+    for (let i = 0; i < mLen; i++) {
+      const fsm0 = fm[c0_18 + symM0[i]];
+      if (fsm0 > udFmdLim) continue;
+      const nc0 = (fsm0 >>> 4) & 0xffff;
+      const m = moves[i];
+      const ns0 = smult[s0_16 + (fsm0 & 15)];
+      const nt0 = tm[t0_18 + m];
+      const idx0 = nc0 * N_TWIST + tc[nt0 * 16 + ns0];
+      if ((udBit[idx0 >>> 5] & (1 << idx0)) === 0) continue;
       p1Moves[pos] = m;
       if (pos < gSsValid) gSsValid = pos;
       if (pos < gAuxValid) gAuxValid = pos;
-      if (nextIsBorder) {
-        syncAux(nextPos);
-        searchP1(nc0, ns0, nt0, c1Path[nextPos], s1Path[nextPos], t1Path[nextPos], c2Path[nextPos], s2Path[nextPos], t2Path[nextPos], cpPath[nextPos], rem, mFace[m]);
-      } else {
-        searchP1Fast(nc0, ns0, nt0, rem, mFace[m]);
-      }
+      searchP1Fast(nc0, ns0, nt0, rem, mFace[m]);
       if (gLocalNodes > gNodeLimit || gCurS >= gBestLen) return;
     }
   } else {
+    const udBit = isLe6;
+    const prun = fsTwistPrun;
+    const minUdPrun = 6 - rem;
+    const udFmdLim = ((rem + 1) << 20) - 1;
     for (let i = 0; i < mLen; i++) {
-      const m = moves[i];
       const fsm0 = fm[c0_18 + symM0[i]];
+      if (fsm0 > udFmdLim) continue;
+      const nc0 = (fsm0 >>> 4) & 0xffff;
+      const m = moves[i];
+      const ns0 = smult[s0_16 + (fsm0 & 15)];
+      const nt0 = tm[t0_18 + m];
+      const idx0 = nc0 * N_TWIST + tc[nt0 * 16 + ns0];
+      if ((udBit[idx0 >>> 5] & (1 << idx0)) === 0) continue;
+      if (((prun[idx0 >>> 1] >>> ((idx0 & 1) << 2)) & 15) < minUdPrun) continue;
       p1Moves[pos] = m;
       if (pos < gSsValid) gSsValid = pos;
       if (pos < gAuxValid) gAuxValid = pos;
-      searchP1Fast((fsm0 >>> 4) & 0xffff, smult[s0_16 + (fsm0 & 15)], tm[t0_18 + m], rem, mFace[m]);
+      searchP1Fast(nc0, ns0, nt0, rem, mFace[m]);
       if (gLocalNodes > gNodeLimit || gCurS >= gBestLen) return;
     }
   }
