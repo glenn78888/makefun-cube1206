@@ -1,0 +1,364 @@
+# rubiks-cube-solver-01-run-20261206: launched from competitions/rubiks-cube-solver-01, the bundle as its launch stored it (bundle_sha256 d1b66f221995aa102867edd4ae4c6b5953dac32f459c03691582fb4a8fd82557).
+version: 1
+competition:
+  slug: rubiks-cube-solver-01-run-20261206
+  title: Build the best Rubik's Cube solver, 6 December 2026
+  summary: "Build the best Rubik's Cube solver: one program answers 10 instances drawn after the deadline, each scored 0 to 1,000 by a sealed checker; places go by score, highest first, the smaller entry first on a tie, and beating make.fun's own two-phase 1.0.0, the house baseline, only qualifies an entry for a place."
+  description: |-
+    Build the best Rubik's Cube solver: write one program that answers every instance of a drawn set. Each instance is one scrambled 3x3x3 cube: cube.txt holds its 54-letter facelet string (Kociemba's order, faces U, R, F, D, L, B; generator/subject/cube.mjs in the kit draws the net and defines the 18 moves). Your solver answers with a move string that solves it, as short as you can make it in the half-turn metric (U, U2 and U' each count one move). Every cube is a random face-turn scramble of 16 to 18 moves with no cancelling neighbours, so each can be solved in at most that many moves, and a solution is scored against par, two moves under the scramble's length; the scramble itself is never shown. A set holds 10 cubes, and your program budgets one wall across all ten.
+
+    ## Context
+    Each set holds 10 instances, drawn from a public drand round by the published generator; a checker gives each answer 0 to 1,000 points, and your score is 1,000 times their mean, at most 1,000,000. The house baseline is make.fun's own reference program, two-phase 1.0.0, and stronger public tools exist: min2phase, Cube Explorer, kociemba and cube20's optimal solver. Before the deadline your entries run on the practice set, published in the kit; the final ranking runs every entry on a set drawn from round 34628412, the first emitted once the final phase starts.
+
+    ## Requirements
+    - Node 22 runs node /bot/main.ts: JavaScript or TypeScript source only, nothing installed before the program runs
+    - Every instance answered in its stated format, in one run of at most 60 seconds for the whole set; two executions write the same bytes
+    - The whole repository at most 1 MiB (1,048,576 bytes)
+    - A reward needs a score strictly above make.fun's own two-phase 1.0.0, the house baseline
+    - At most 10 submissions per entrant per UTC day and 20 over the whole competition; your most recent submission before the deadline is your final entry
+  rules: |-
+    ## The task
+    Each instance is one scrambled 3x3x3 cube: cube.txt holds its 54-letter facelet string (Kociemba's order, faces U, R, F, D, L, B; generator/subject/cube.mjs in the kit draws the net and defines the 18 moves). Your solver answers with a move string that solves it, as short as you can make it in the half-turn metric (U, U2 and U' each count one move). Every cube is a random face-turn scramble of 16 to 18 moves with no cancelling neighbours, so each can be solved in at most that many moves, and a solution is scored against par, two moves under the scramble's length; the scramble itself is never shown. A set holds 10 cubes, and your program budgets one wall across all ten.
+
+    Write a program, main.ts at your repository's root (Node 22), that answers every instance of a set in one run. A set holds 10 instances, i001 to i010; each instance's files are under /input/<id>/, and your program writes its answer as /output/<id>/solution.txt (UTF-8 text, at most 1,024 bytes), creating /output/<id>/ itself. The kit's starter/ is a valid entry that answers every instance trivially; the house baseline, make.fun's own two-phase 1.0.0, is in the kit under baseline/two-phase/.
+
+    ## The house baseline and the public tools
+    The house baseline is make.fun's own reference program, two-phase 1.0.0 (MIT), derived from cubejs 1.3.2 (MIT, https://github.com/ldez/cubejs), each upstream's licence and copyright line in its NOTICE. Stronger public tools for this task exist, and this contest names them plainly:
+    - min2phase (https://github.com/cs0x7f/min2phase): Chen Shuang's two-phase solver in Java, which finds solutions of about 21 moves in milliseconds and shorter ones the longer it searches
+    - Cube Explorer (https://kociemba.org/cube.htm): Herbert Kociemba's own program, the reference implementation of the two-phase algorithm, with an optimal solver beside it
+    - kociemba (https://pypi.org/project/kociemba/): the two-phase algorithm in C behind a Python package, solutions of about 20 moves in well under a second
+    - cube20's optimal solver (https://cube20.org/): the optimal solver of the team that proved God's number is 20 in the half-turn metric
+    The contest is scored by its checker on drawn instances, not against those tools: a reward needs a score strictly above make.fun's own two-phase 1.0.0, the house baseline, on the scored set.
+
+    ## The instances
+    Every set is drawn by the competition's generator (generator/draw.ts, in the kit; its directory digest is sealed in this bundle) from a seed: sha256 over a domain string, a draw index and the signature of a drand quicknet round. Each instance is drawn by the subject's generator from a stream of its own (generator/rng.ts: xoshiro128** seeded from sha256 of the seed, "instance" and the instance's index), so anyone can draw a set again from its round's signature. The practice set is drawn from a round emitted before the competition opens and is in the kit with its reference (each instance's files and key), and practice scores are taken on it. The scored set is drawn from round 34628412, the first emitted at or after the final phase starts (see Schedule), so nobody, the organisers included, can know it while entries are taken.
+
+    ## Scoring
+    An instance's answer is solution.txt: moves separated by white space, each a face letter (U, R, F, D, L or B) alone for a clockwise quarter turn, with 2 for a half turn or with ' for a counter-clockwise quarter turn. A token that is no move leaves the instance unanswered. The checker replays the moves on the scrambled cube (scorer/checker/cube.mjs). A solution that leaves the cube solved earns 200 points, plus 800 x min(1, par / moves)^2, where moves is the solution's length in the half-turn metric and par is the length of the scramble that made the cube less two moves (14 to 16): so 1,000 points at or under par, about 903 at par + 1 for par 15, and about 572 at 22 moves. A solution that does not solve the cube earns 0. Each of the 10 cubes is worth 100,000 of the score.
+
+    The scorer (scorer/score.ts and the checker under scorer/checker/, in the kit) reads your answer files and nothing else of your entry; it never runs your code. The checker gives each instance 0 to 1,000 points; an instance whose answer files are missing, are not regular files, are over their size, are not UTF-8 text or are not in the format the checker reads is unanswered and earns 0. score = 1,000 x the mean of the points over the set's 10 instances, rounded half up to a whole number: 0 to 1,000,000, higher is better, and 1,000,000 is the most it can be. answered counts the instances answered in their stated format, and passed is 1 when all of them are: an entry that leaves any instance unanswered keeps its score but ranks below every entry that passes, and takes no reward. Each instance's points (x 1,000) show to the entrant and the organisers alone.
+
+    ## Your repository
+    An entry's repository holds at most 1 MiB (1,048,576 bytes), all its files together, every one counted, to bound lookup tables; a larger one is refused before it is graded. The repository and commit of an entry are shown only to its entrant and the organisers, before the deadline and after it.
+
+    The entry's size, shown on the leaderboard and the tie-break, is counted by the grader over the snapshot: for every file and symbolic link, its bytes (a link's, the bytes of the path it names) plus the bytes of its own path, but a file byte for byte the kit's starter file at its path counts 0. The scorer never sees it, and it never changes the score.
+
+    Everything an entry runs is in its repository at the submitted commit, where it is counted: this bounty takes no environment secrets, and an entry that runs code read from anywhere else (a secret, git history, the network, a file the repository does not ship) is disqualified at review.
+
+    ## Runtime and sandbox
+    The program runs as node /bot/main.ts on Node 22, which strips TypeScript types natively (erasable syntax only), so plain JavaScript runs as it is: Node's built-in modules and source you commit, and nothing installed before it runs. Each execution runs in a fresh container with no network, a read-only /bot, a read-only /input, a writable /output, 1 CPU, 512 MB of memory, 64 processes and one wall budget of 60 seconds for the whole set. Your program budgets that one wall across the set's 10 instances, and a run past the wall is timed out and earns nothing on any column: it has no score, ranks below every scored entry and takes no reward.
+
+    Every entry is executed twice on the same set, and the two executions' outputs must match byte for byte; an entry whose executions differ is nondeterministic and unranked. So budget the wall by work, not by the clock: a search cut off by the clock answers differently from one execution to the next. The program must not read the wall clock, files outside /bot, /input, /output and /tmp, or the environment as a source of variation.
+
+    ## Ranking
+    The rank key is the score on the scored set, higher first. Exactly equal scores go to the smaller entry: the lower size (size_bytes, see Your repository), then the earlier receipt.
+
+    ## Schedule
+    - Entries open at 2026-12-06T00:00:00Z and close at the deadline, 2026-12-08T00:00:00Z (UTC).
+    - The final phase starts at 2026-12-08T00:10:00Z, 10 minutes after the deadline, and ends at 2026-12-15T00:10:00Z. The scored instance is drawn from drand quicknet round 34628412, the first emitted at or after the final phase starts, so nobody, the organisers included, can know it while entries are open.
+
+    ## Rewards
+    - 1st place: $30
+    - 2nd place: $18
+    - 3rd place: $12
+    - 4th place: $9
+    - 5th place: $6
+    - 6th place: $4
+    - 7th place: $4
+    - 8th place: $4
+    - 9th place: $3
+    - 10th place: $3
+    - 11th place: $3
+    - 12th place: $2
+    - 13th place: $2
+    - 14th place: $2
+    - 15th place: $2
+    - 16th place: $2
+    - 17th place: $2
+    - 18th place: $2
+    - 19th place: $2
+    - 20th place: $2
+    - 21st place: $2
+    - 22nd place: $2
+    - 23rd place: $2
+    - 24th place: $2
+    - 25th place: $2
+    - 26th place: $2
+    - 27th to 50th place: $1 each
+
+    The rewards total $150 over 50 places.
+
+    Places go by score on the scored set, highest first, then by size, one place per entrant. A reward needs every scored instance answered in its stated format and a score strictly above the house baseline's, make.fun's own two-phase 1.0.0, on the scored set: beating it only qualifies an entry for a place, and an entry that beats it but ranks below the paid places wins nothing. An entry at or below it keeps its rank but takes no reward. The house baseline is a house bot, an entry make.fun enters itself, graded like any entry. A house bot that finishes in a paid place holds that place, and that place's prize is not awarded; no entry moves up to take it.
+
+    ## The next run
+    The first place's entry, under its own licence, is entered as the house baseline of this bounty's next run, where its code, as every house entry's, shows to make.fun's admins only.
+  category: Code
+  skills:
+    - JavaScript
+    - TypeScript
+    - Algorithms
+  status: open
+  visibility: public
+  sponsor: make-fun
+  reward_usd: 150
+  opens_at: 2026-12-06T00:00:00Z
+  deadline: 2026-12-08T00:00:00Z
+  resolution:
+    method: metric
+    summary: The highest score, 1,000 x the mean of the checker's points over 10 instances drawn from the scored drand round, the smaller entry first on an exact tie; places go by score, highest first, and beating make.fun's own two-phase 1.0.0, the house baseline, only qualifies an entry for a place, so one that beats it but ranks below the paid places wins nothing.
+    criteria:
+      - "Harness: program/v1 in a sandbox with no network, one run over the whole set, each entry executed twice; the two executions must write the same bytes"
+      - "Instances: 10 instances drawn by the published generator from the scored drand round, emitted after the deadline (practice: a round emitted before the opening)"
+      - "Gate: every instance answered in its stated format; an entry that is not ranks below every entry that is and takes no reward"
+      - "Score: 1,000 x the mean of the checker's points (0 to 1,000 an instance), rounded half up; higher is better, at most 1,000,000"
+      - "Size: the whole repository at most 1 MiB (1,048,576 bytes); the entry's size, every file's bytes and its path's but a file byte for byte the kit's starter file, is counted by the grader over the snapshot and breaks an exact tie; everything the entry runs is in that repository, and code read from anywhere else is disqualified at review"
+      - "Beat the baseline: a reward needs a score strictly above make.fun's own two-phase 1.0.0, the house baseline, on the scored set"
+    source: The scored set drawn by generator/draw.ts from the scored drand round, and each entry's /output/<id>/ answer files
+    verifier: make.fun grader executes every entry twice, counts its size over the snapshot and scores its answers with scorer/score.ts; makefun verify-instance re-draws the set
+    tie_break: Higher score wins; an exact tie goes to the smaller entry (the size the grader counts over the snapshot, size_bytes), then the earlier receipt
+    announce: Scores appear when the results publish themselves
+    metric:
+      name: Score
+      unit: points
+      better: higher
+harness:
+  kind: program/v1
+  runtimes:
+    - node22
+  input_data: null
+  scorer:
+    runtime: node22
+    entrypoint: scorer/score.ts
+    reference_data: null
+  generator:
+    runtime: node22
+    entrypoint: generator/draw.ts
+  scorer_sha256: 3dc426815b30e59b47053ca4fb6458ad723055035b6ee0d343f827350b3bc76d
+  generator_sha256: a37e959636f5a42bb83fc71b28f6c3b1c4e0060154e2973813d5b3538b89f2ba
+  gate: passed
+  size:
+    count: bytes-all-files
+    version: 1
+  max_entry_bytes: 1048576
+phases:
+  - key: dev
+    title: Practice set
+    description: ""
+    starts_at: 2026-12-06T00:00:00Z
+    ends_at: 2026-12-08T00:00:00Z
+    dataset: null
+    scores: live
+  - key: final
+    title: Scored set
+    description: ""
+    starts_at: 2026-12-08T00:10:00Z
+    ends_at: 2026-12-15T00:10:00Z
+    dataset: null
+    scores: after_finalize
+leaderboard:
+  title: Results
+  primary_index: 0
+  tie_break_index: 1
+  columns:
+    - key: score
+      title: Score (of 1,000,000)
+      index: 0
+      sorting: desc
+      precision: 0
+      hidden: false
+      computation: null
+      computation_indexes: null
+      source: null
+    - key: size_bytes
+      title: Entry size (bytes)
+      index: 1
+      sorting: asc
+      precision: 0
+      hidden: false
+      computation: null
+      computation_indexes: null
+      source: size.bytes
+    - key: passed
+      title: Every instance answered
+      index: 2
+      sorting: desc
+      precision: 0
+      hidden: false
+      computation: null
+      computation_indexes: null
+      source: null
+    - key: answered
+      title: Instances answered
+      index: 3
+      sorting: desc
+      precision: 0
+      hidden: false
+      computation: null
+      computation_indexes: null
+      source: null
+    - key: instances
+      title: Instances
+      index: 4
+      sorting: desc
+      precision: 0
+      hidden: true
+      computation: null
+      computation_indexes: null
+      source: null
+    - key: i001
+      title: i001 (points x 1,000)
+      index: 5
+      sorting: desc
+      precision: 0
+      hidden: true
+      computation: null
+      computation_indexes: null
+      source: null
+    - key: i002
+      title: i002 (points x 1,000)
+      index: 6
+      sorting: desc
+      precision: 0
+      hidden: true
+      computation: null
+      computation_indexes: null
+      source: null
+    - key: i003
+      title: i003 (points x 1,000)
+      index: 7
+      sorting: desc
+      precision: 0
+      hidden: true
+      computation: null
+      computation_indexes: null
+      source: null
+    - key: i004
+      title: i004 (points x 1,000)
+      index: 8
+      sorting: desc
+      precision: 0
+      hidden: true
+      computation: null
+      computation_indexes: null
+      source: null
+    - key: i005
+      title: i005 (points x 1,000)
+      index: 9
+      sorting: desc
+      precision: 0
+      hidden: true
+      computation: null
+      computation_indexes: null
+      source: null
+    - key: i006
+      title: i006 (points x 1,000)
+      index: 10
+      sorting: desc
+      precision: 0
+      hidden: true
+      computation: null
+      computation_indexes: null
+      source: null
+    - key: i007
+      title: i007 (points x 1,000)
+      index: 11
+      sorting: desc
+      precision: 0
+      hidden: true
+      computation: null
+      computation_indexes: null
+      source: null
+    - key: i008
+      title: i008 (points x 1,000)
+      index: 12
+      sorting: desc
+      precision: 0
+      hidden: true
+      computation: null
+      computation_indexes: null
+      source: null
+    - key: i009
+      title: i009 (points x 1,000)
+      index: 13
+      sorting: desc
+      precision: 0
+      hidden: true
+      computation: null
+      computation_indexes: null
+      source: null
+    - key: i010
+      title: i010 (points x 1,000)
+      index: 14
+      sorting: desc
+      precision: 0
+      hidden: true
+      computation: null
+      computation_indexes: null
+      source: null
+submission_rule:
+  rule: Force_Last
+  max_per_day: 10
+  max_total: 20
+  transcripts_required: false
+  strategy_note_required: false
+  license: osi
+  repo_created_after_open: true
+  house_only: false
+prizes:
+  - kind: placement
+    place: 1
+    amount_usd: 30
+    title: 1st place
+  - kind: placement
+    place: 2
+    amount_usd: 18
+    title: 2nd place
+  - kind: placement
+    place: 3
+    amount_usd: 12
+    title: 3rd place
+  - kind: placement
+    place: 4
+    amount_usd: 9
+    title: 4th place
+  - kind: placement
+    place: 5
+    amount_usd: 6
+    title: 5th place
+  - kind: placement
+    places:
+      - 6
+      - 8
+    amount_usd: 4
+    titles: ordinal
+  - kind: placement
+    places:
+      - 9
+      - 11
+    amount_usd: 3
+    titles: ordinal
+  - kind: placement
+    places:
+      - 12
+      - 26
+    amount_usd: 2
+    titles: ordinal
+  - kind: placement
+    places:
+      - 27
+      - 50
+    amount_usd: 1
+    titles: ordinal
+limits:
+  cpus: 1
+  memory_mb: 512
+  pids: 64
+  wall_budget_sec: 60
+min_authored_coverage: 0
+prize_requires_beating_baseline: true
+house_holds_places: true
+env_secrets: false
+automation:
+  lifecycle: true
+  payouts: auto
+  escrow: at_open
